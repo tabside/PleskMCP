@@ -1,7 +1,7 @@
 {
-  "_comment": "Shared price list: rendered on the website (/domains/) and used by the signup service. Prices in CHF per year incl. VAT as published on the website (last change 05.07.2026). Only entries with orderable=true can be ordered online; the others are shown as 'auf Anfrage'. owner_fields lists the form fields Netim needs for the owner contact of this TLD in addition to name, address and e-mail. Keep website/assets/domains.json identical.",
+  "_comment": "Shared price list: rendered on the website (/domains/) and used by the signup service. Prices in CHF per year incl. VAT as published on the website (last change 02.12.2026). Only entries with orderable=true can be ordered online; the others are shown as 'auf Anfrage'. owner_fields lists the form fields Netim needs for the owner contact of this TLD in addition to name, address and e-mail. Keep website/assets/domains.json identical.",
   "currency": "CHF",
-  "updated": "2026-07-05",
+  "updated": "2026-12-02",
   "hosting": {
     "name": "AI Hosting",
     "price_per_year": 60.0,
@@ -73,6 +73,14 @@
       ]
     },
     {
+      "tld": "company",
+      "price_per_year": 29.0,
+      "orderable": true,
+      "owner_fields": [
+        "phone"
+      ]
+    },
+    {
       "tld": "de",
       "price_per_year": 10.0,
       "orderable": true,
@@ -88,6 +96,14 @@
         "phone"
       ],
       "note": "Inhaber mit Wohnsitz oder Sitz in der EU, in Island, Liechtenstein oder Norwegen"
+    },
+    {
+      "tld": "free",
+      "price_per_year": 42.0,
+      "orderable": true,
+      "owner_fields": [
+        "phone"
+      ]
     },
     {
       "tld": "fund",
