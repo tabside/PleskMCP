@@ -819,3 +819,52 @@ async def test_signup_admin_disabled_with_short_password(senv: SignupEnv, monkey
     auth = {"authorization": "Basic " + base64.b64encode(b"admin:kurz").decode()}
     r = await senv.client.get("/plesk/signup/admin", headers=auth)
     assert r.status_code == 404
+
+
+# ------------------------------------------------------------------ agent MCP
+async def agent_call(senv: SignupEnv, method: str, params: dict[str, Any] | None = None, msg_id: int = 1) -> httpx.Response:
+    return await senv.client.post("/plesk/signup/mcp", json={"jsonrpc": "2.0", "id": msg_id, "method": method, "params": params or {}})
+
+
+async def test_agent_mcp_offer_check_and_order(senv: SignupEnv):
+    r = await agent_call(senv, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+    assert r.status_code == 200 and r.json()["result"]["protocolVersion"] == "2025-06-18" and r.headers["access-control-allow-origin"] == "*"
+    r = await senv.client.post("/plesk/signup/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+    assert r.status_code == 202
+    assert (await senv.client.get("/plesk/signup/mcp")).status_code == 405
+    tools = [t["name"] for t in (await agent_call(senv, "tools/list")).json()["result"]["tools"]]
+    assert tools == ["get_offer", "check_domain", "order_ai_hosting"]
+    offer = (await agent_call(senv, "tools/call", {"name": "get_offer", "arguments": {}})).json()["result"]["structuredContent"]
+    assert offer["price_per_year"] == 60.0 and offer["terms_version"] == "2026-10" and any(t["tld"] == "ch" for t in offer["domain"]["orderable_tlds"])
+    chk = (await agent_call(senv, "tools/call", {"name": "check_domain", "arguments": {"domain": "frei.ch"}})).json()["result"]
+    assert chk["structuredContent"]["available"] is True and chk["structuredContent"]["price_per_year"] == 13.5
+    args = {k: v for k, v in FORM.items() if k not in ("terms", "website", "company")}
+    # without consent to the terms nothing happens
+    r = (await agent_call(senv, "tools/call", {"name": "order_ai_hosting", "arguments": {**args, "accept_terms": False}})).json()["result"]
+    assert r["isError"] and await senv.service.store.list() == [] and confirmation_mails(senv) == []
+    # invalid data: field errors, nothing created
+    r = (await agent_call(senv, "tools/call", {"name": "order_ai_hosting", "arguments": {**args, "email": "kaputt", "accept_terms": True}})).json()["result"]
+    assert r["isError"] and "email" in r["structuredContent"]["errors"]
+    # valid order: only the confirmation mail, no billing until the customer clicks
+    r = (await agent_call(senv, "tools/call", {"name": "order_ai_hosting", "arguments": {**args, "accept_terms": True}})).json()["result"]
+    data = r["structuredContent"]
+    assert not r["isError"] and data["status"] == "awaiting_confirmation" and data["price_per_year"] == 73.5
+    o = await status_of(senv, data["order_id"])
+    assert o.status == "awaiting_confirmation" and not o.rebill_recurring_id and len(senv.rebill.subscriptions) == 0
+    assert len(confirmation_mails(senv)) == 1
+    # the customer's click makes it binding, exactly like a website order
+    await follow_confirmation(senv, data["order_id"])
+    o = await status_of(senv, data["order_id"])
+    assert o.status == "awaiting_payment" and o.bexio_invoice_id
+
+
+async def test_agent_mcp_order_limit_and_card(senv: SignupEnv):
+    args = {k: v for k, v in FORM.items() if k not in ("terms", "website", "company")}
+    for i in range(3):
+        r = (await agent_call(senv, "tools/call", {"name": "order_ai_hosting", "arguments": {**args, "email": f"a{i}@example.com", "accept_terms": True}})).json()["result"]
+        assert not r["isError"], r
+    r = (await agent_call(senv, "tools/call", {"name": "order_ai_hosting", "arguments": {**args, "email": "a9@example.com", "accept_terms": True}})).json()["result"]
+    assert r["isError"] and "Zu viele" in r["content"][0]["text"]
+    card = (await senv.client.get("/plesk/signup/mcp/server-card.json")).json()
+    assert card["transport"]["url"] == "https://mcp.example.com/plesk/signup/mcp" and card["authentication"]["required"] is False
+    assert (await agent_call(senv, "nope")).json()["error"]["code"] == -32601

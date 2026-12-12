@@ -13,6 +13,7 @@ Layout for PUBLIC_BASE_URL=https://mcp.example.com/plesk:
     /plesk/healthz  /plesk/readyz  /plesk/metrics   operations
     /plesk/admin/usage                              operator report: accounts, connections, call counts (ADMIN_API_TOKEN)
     /plesk/signup/...                               self-signup "AI Hosting" (SIGNUP_ENABLED, signup/web.py)
+    /plesk/signup/mcp                               public MCP for AI agents: offer, domain check, order (signup/agent.py)
 
 The api never talks to the Plesk server over SSH; tool calls become jobs for
 the worker service (queue.py).
@@ -60,6 +61,7 @@ from .queue import JobQueue
 from .redis_io import make_redis
 from .signup.build import build_signup
 from .signup.web import SignupPages
+from .signup.agent import AgentMcp
 from .tools import ToolRunner, register_tools
 
 logger = logging.getLogger(__name__)
@@ -288,6 +290,19 @@ def build_app(services: Services) -> Starlette:
 
     if services.signup is not None:
         signup = SignupPages(settings, services.signup, services.limiter, services.redis)
+        agent = AgentMcp(signup)
+
+        @mcp.custom_route("/signup/mcp", methods=["POST", "GET", "OPTIONS"])
+        async def signup_agent_mcp(request: Request) -> Response:
+            if request.method == "OPTIONS":
+                return await agent.options(request)
+            if request.method == "GET":
+                return await agent.get(request)
+            return await agent.post(request)
+
+        @mcp.custom_route("/signup/mcp/server-card.json", methods=["GET"])
+        async def signup_agent_card(request: Request) -> Response:
+            return await agent.get_card(request)
 
         @mcp.custom_route("/signup", methods=["POST"])
         async def signup_post(request: Request) -> Response:
