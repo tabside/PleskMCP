@@ -24,7 +24,7 @@ from redis.asyncio import Redis
 from ..audit import AuditLog
 from ..config import Settings
 from ..plesk_api import KeyAuth, PleskClient, PleskError, PleskResultError, PleskSystemError
-from .clients import ExternalError, Mailer, NetimClient, PleskRestClient, RebillClient, ZammadClient
+from .clients import AccountingBillingClient, ExternalError, Mailer, NetimClient, PleskRestClient, RebillClient, ZammadClient
 from .config import SignupSettings
 from .forms import OrderInput, ascii_slug
 from .pricelist import PriceList
@@ -99,7 +99,7 @@ class SignupService:
         audit: AuditLog,
         price_list: PriceList,
         *,
-        rebill: RebillClient,
+        rebill: RebillClient | AccountingBillingClient,
         netim: NetimClient | None,
         zammad: ZammadClient,
         mailer: Mailer,
@@ -332,12 +332,13 @@ class SignupService:
             except ExternalError as exc:
                 await self._fail_step(order, "rebill_subscription", exc)
                 return (await self.store.get(order.id)) or order
-            fields: dict[str, Any] = {"rebill_external_ref": self.external_ref(order), "rebill_recurring_id": subscription.get("recurring_id")}
+            recurring = subscription.get("recurring_id")
+            fields: dict[str, Any] = {"rebill_external_ref": self.external_ref(order), "rebill_recurring_id": str(recurring) if recurring is not None else None}
             if subscription.get("contact_bexio_id"):
                 fields["bexio_contact_id"] = int(subscription["contact_bexio_id"])
             newest = RebillClient.newest_invoice(subscription)
             if newest:
-                fields["bexio_invoice_id"] = int(newest["bexio_invoice_id"])
+                fields["bexio_invoice_id"] = str(newest["bexio_invoice_id"])
                 fields["invoice_due_date"] = newest.get("due_date")
             if subscription.get("next_period_start"):
                 fields["period_end"] = _iso(_parse(subscription["next_period_start"]) - timedelta(days=1)) if _parse(subscription["next_period_start"]) else None
@@ -380,7 +381,7 @@ class SignupService:
         subscription = await self.rebill.sync_payments(order.rebill_external_ref or self.external_ref(order))
         fields: dict[str, Any] = {"subscription_active": bool(subscription.get("is_active", True)), "last_invoice_checked_at": int(time.time())}
         if subscription.get("recurring_id") and not order.rebill_recurring_id:
-            fields["rebill_recurring_id"] = subscription["recurring_id"]
+            fields["rebill_recurring_id"] = str(subscription["recurring_id"])
         if subscription.get("contact_bexio_id") and not order.bexio_contact_id:
             fields["bexio_contact_id"] = int(subscription["contact_bexio_id"])
         nps = _parse(subscription.get("next_period_start"))
@@ -388,7 +389,7 @@ class SignupService:
             fields["period_end"] = _iso(nps - timedelta(days=1))
         newest = RebillClient.newest_invoice(subscription)
         if newest:
-            invoice_id = int(newest["bexio_invoice_id"])
+            invoice_id = str(newest["bexio_invoice_id"])
             fields["last_invoice_id"] = invoice_id
             fields["last_invoice_due"] = newest.get("due_date")
             if not order.bexio_invoice_id:

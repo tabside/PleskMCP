@@ -197,7 +197,7 @@ Zahlungsstatus: Der Dienst hat keinen eigenen bexio-Zugang. Er ruft `POST /subsc
 ### Einrichtung
 
 1. Plesk: eigenen Admin-Secret-Key mit Schreibrechten anlegen (`plesk bin secret_key -c -ip-address <docker host ip> -description "PleskMCP signup"`) als `PLESK_SIGNUP_API_KEY`; er dient der XML API und als `X-API-Key` der REST API (Backup vor der Löschung). Der bestehende `PLESK_ADMIN_API_KEY` bleibt lesend. Plan "AI Hosting" muss existieren (`SIGNUP_PLAN_NAME`), `PLESK_SIGNUP_IP` ist die IP, auf der Abos angelegt werden. `ACCESS_PROFILES` braucht einen Eintrag für den Plan, sonst hat der neue Kunde keinen KI-Zugang.
-2. reBill: Token für die Organisation (Settings → API tokens) als `REBILL_API_TOKEN`, `REBILL_API_URL` = `https://<rebill>/api/v1`. Organisationsdefaults für Steuer, Konto und Einheit setzen; Plan muss `yearly` erlauben.
+2. reBill: Token für die Organisation (Settings → API tokens) als `REBILL_API_TOKEN`, `REBILL_API_URL` = `https://<rebill>/api/v1`. Organisationsdefaults für Steuer, Konto und Einheit setzen; Plan muss `yearly` erlauben. Nach der Umstellung auf Accounting: `SIGNUP_BILLING_BACKEND=accounting`, `ACCOUNTING_API_URL` (ohne `/api/v1`) und `ACCOUNTING_API_TOKEN`; Abos, Kontakte und Rechnungen laufen dann über die Accounting-API (Migration 0004 speichert Rechnungs- und Abo-IDs als Text).
 3. bexio: nichts, die Verbindung hat reBill (OAuth der Organisation).
 4. Netim (optional, sonst nur eigene Domains): `NETIM_LOGIN`/`NETIM_SECRET`, Kontakt-IDs Admin/Tech/Billing (isOwner 0), `NETIM_NAMESERVERS`.
 5. Zammad: Token eines Agenten mit Rechten auf die Gruppe (`ZAMMAD_GROUP`, Standard "Web TAB").

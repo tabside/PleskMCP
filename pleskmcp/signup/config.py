@@ -51,6 +51,9 @@ class SignupSettings:
     # reBill
     rebill_api_url: str
     rebill_api_token: str
+    billing_backend: str
+    accounting_api_url: str
+    accounting_api_token: str
 
     # Netim
     netim_api_url: str
@@ -174,6 +177,10 @@ def load_signup_settings(*, public_base_url: str, plesk_url: str, data_encryptio
         product_title=_env("SIGNUP_PRODUCT_TITLE", "AI Hosting") or "AI Hosting",
         rebill_api_url=req("REBILL_API_URL").rstrip("/"),
         rebill_api_token=req("REBILL_API_TOKEN"),
+        # rebill (default) or accounting after the switch
+        billing_backend=(_env("SIGNUP_BILLING_BACKEND", "rebill") or "rebill").lower(),
+        accounting_api_url=(_env("ACCOUNTING_API_URL", "") or "").rstrip("/"),
+        accounting_api_token=_env("ACCOUNTING_API_TOKEN", "") or "",
         netim_api_url=(_env("NETIM_API_URL", "https://rest.netim.com/1.0") or "").rstrip("/"),
         netim_login=netim_login,
         netim_secret=netim_secret,

@@ -115,7 +115,108 @@ class RebillClient(_Http):
         invoices = [i for i in subscription.get("invoices") or [] if i.get("bexio_invoice_id")]
         if not invoices:
             return None
-        return sorted(invoices, key=lambda i: (str(i.get("created_at") or ""), int(i["bexio_invoice_id"])))[-1]
+        return sorted(invoices, key=_invoice_order)[-1]
+
+
+def _invoice_order(invoice: dict[str, Any]) -> tuple[str, int, str]:
+    """Newest last: by date, then the bexio number (rebill) or the id (Accounting)."""
+    ident = str(invoice.get("bexio_invoice_id") or "")
+    return str(invoice.get("created_at") or ""), int(ident) if ident.isdigit() else 0, ident
+
+
+# ------------------------------------------------------------------- Accounting
+class AccountingBillingClient(_Http):
+    """Accounting API (/api/v1) with the interface of RebillClient, for after the switch (SIGNUP_BILLING_BACKEND=accounting).
+
+    The subscription is a recurring invoice with the same external_ref, the customer a contact with external_source
+    "aihosting" and the external_ref as external_id. Invoice rows keep the rebill field names (bexio_invoice_id is
+    the Accounting invoice id).
+    """
+
+    service = "accounting"
+
+    def __init__(self, base_url: str, token: str, *, transport: httpx.AsyncBaseTransport | None = None):
+        super().__init__(base_url.rstrip("/") + "/api/v1", transport=transport, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
+
+    @staticmethod
+    def _plain(text: Any) -> str:
+        import re as _re
+        return _re.sub(r"<[^>]+>", "", _re.sub(r"<br\s*/?>", "\n", str(text or ""), flags=_re.I)).strip()
+
+    async def _find(self, external_ref: str) -> dict[str, Any] | None:
+        data = await self._request("GET", "/recurring-invoices", params={"external_ref": external_ref})
+        rows = (data or {}).get("data") or []
+        return rows[0] if rows else None
+
+    async def _subscription(self, record: dict[str, Any]) -> dict[str, Any]:
+        bill = ((await self._request("GET", f"/recurring-invoices/{record['id']}/billing")) or {}).get("data") or {}
+        return {
+            "recurring_id": record["id"],
+            "external_ref": record.get("external_ref"),
+            "is_active": bill.get("is_active", record.get("is_active", True)),
+            "next_period_start": bill.get("next_period_start"),
+            "invoices": [
+                {
+                    "bexio_invoice_id": i.get("id"),
+                    "number": i.get("number"),
+                    "created_at": i.get("issue_date"),
+                    "due_date": i.get("due_date"),
+                    "payment_status": "paid" if i.get("payment_status") == "paid" else "cancelled" if i.get("payment_status") == "cancelled"
+                    else "draft" if i.get("payment_status") == "draft" else "pending",
+                }
+                for i in bill.get("invoices") or []
+            ],
+        }
+
+    async def create_subscription(self, payload: dict[str, Any]) -> tuple[dict[str, Any], bool, bool]:
+        existing = await self._find(payload["external_ref"])
+        if existing:
+            return await self._subscription(existing), False, True
+        contact = payload.get("contact") or {}
+        company = contact.get("type") == "company"
+        person = await self._request("POST", "/contacts/upsert", json_body={
+            "external_source": "aihosting",
+            "external_id": payload["external_ref"],
+            "type": "organization" if company else "individual",
+            "name": contact.get("company_name") if company else f"{contact.get('first_name') or ''} {contact.get('last_name') or ''}".strip(),
+            "email": contact.get("email"),
+            "address": contact.get("address"),
+            "postal_code": contact.get("postcode"),
+            "city": contact.get("city"),
+            "country": contact.get("country_code") or "CH",
+        })
+        start = payload.get("start_date") or date.today().isoformat()
+        body = {
+            "external_ref": payload["external_ref"],
+            "customer_id": ((person or {}).get("data") or {}).get("id"),
+            "frequency": payload.get("interval", "yearly"),
+            "anchor_date": start,
+            "next_issue_date": start,
+            "lead_months": int(payload.get("lead_months") or 0),
+            "language": payload.get("language") or "de",
+            "title": payload.get("title_in_bexio"),
+            "vat_mode": {0: "inclusive", 1: "exclusive", 2: "exempt"}.get(int(payload.get("mwst_type") or 0), "inclusive"),
+            "auto_issue": True,
+            "auto_send": True,
+            "run_now": bool(payload.get("run_now")),
+            "lines": [
+                {"description": self._plain(i.get("text")), "quantity": str(i.get("amount", 1)), "unit_price": str(i.get("unit_price", 0))}
+                for i in payload.get("items") or []
+            ],
+        }
+        data = await self._request("POST", "/recurring-invoices/upsert", json_body=body)
+        record = (data or {}).get("data") or {}
+        return await self._subscription(record), bool(body["run_now"]), False
+
+    async def get_subscription(self, external_ref: str) -> dict[str, Any]:
+        record = await self._find(external_ref)
+        return await self._subscription(record) if record else {}
+
+    async def sync_payments(self, external_ref: str) -> dict[str, Any]:
+        """Accounting keeps the payment state itself (bank reconciliation), so this only reads the subscription."""
+        return await self.get_subscription(external_ref)
+
+    newest_invoice = staticmethod(RebillClient.newest_invoice)
 
 
 # ------------------------------------------------------------------------ Netim

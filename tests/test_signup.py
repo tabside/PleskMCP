@@ -469,8 +469,8 @@ async def test_order_billing_and_ticket(senv: SignupEnv):
     assert senv.bexio.created[0] == {"type": "company", "company_name": "Beispiel AG", "email": "anna@example.com", "address": "Musterstrasse 1", "postcode": "8000", "city": "Zürich", "country_code": "CH"}
     assert o.bexio_contact_id == senv.bexio.contacts["anna@example.com"]
     sub = senv.rebill.subscriptions[f"aihosting-{o.id}"]
-    assert o.rebill_recurring_id == sub["recurring_id"] and len(sub["items"]) == 2 and sub["items"][1] == {"text": "Domain anna-beispiel.ch", "amount": 1, "unit_price": 13.5}
-    assert o.bexio_invoice_id == 5001 and o.period_end == (TODAY.replace(year=TODAY.year + 1) - timedelta(days=1)).isoformat()
+    assert o.rebill_recurring_id == str(sub["recurring_id"]) and len(sub["items"]) == 2 and sub["items"][1] == {"text": "Domain anna-beispiel.ch", "amount": 1, "unit_price": 13.5}
+    assert o.bexio_invoice_id == "5001" and o.period_end == (TODAY.replace(year=TODAY.year + 1) - timedelta(days=1)).isoformat()
     assert o.zammad_ticket_id in senv.zammad.tickets
     article = senv.zammad.tickets[o.zammad_ticket_id]["article"]["body"]
     assert "anna-beispiel.ch" in article and "5001" in article and f"aihosting-{o.id}" in article
@@ -491,12 +491,12 @@ async def test_order_billing_and_ticket(senv: SignupEnv):
 async def test_unpaid_stays_waiting_then_paid_activates(senv: SignupEnv):
     r = await order(senv)
     o = await status_of(senv, r.json()["order_id"])
-    senv.bexio.invoices[o.bexio_invoice_id] = 8  # pending
+    senv.bexio.invoices[int(o.bexio_invoice_id)] = 8  # pending
     assert await senv.service.run_payment_polls() == 1
     o = await status_of(senv, o.id)
     assert o.status == "awaiting_payment" and o.last_invoice_status == "open" and not senv.plesk.created_customers and not welcome_mails(senv)
 
-    senv.bexio.invoices[o.bexio_invoice_id] = 9  # paid
+    senv.bexio.invoices[int(o.bexio_invoice_id)] = 9  # paid
     await senv.service.run_payment_polls()
     o = await status_of(senv, o.id)
     assert o.status == "active", (o.status, o.last_error)
@@ -534,7 +534,7 @@ async def test_unpaid_stays_waiting_then_paid_activates(senv: SignupEnv):
 async def test_activation_retries_and_needs_attention(senv: SignupEnv):
     r = await order(senv, domain_mode="own", domain="eigene.example", phone="")
     o = await status_of(senv, r.json()["order_id"])
-    senv.bexio.invoices[o.bexio_invoice_id] = 9
+    senv.bexio.invoices[int(o.bexio_invoice_id)] = 9
     senv.mailer.fail = True
     await senv.service.run_payment_polls()
     o = await status_of(senv, o.id)
@@ -551,7 +551,7 @@ async def test_activation_retries_and_needs_attention(senv: SignupEnv):
     senv.netim.fail_register = True
     r = await order(senv, email="b@example.com", domain="abgelehnt.ch")
     o2 = await status_of(senv, r.json()["order_id"])
-    senv.bexio.invoices[o2.bexio_invoice_id] = 9
+    senv.bexio.invoices[int(o2.bexio_invoice_id)] = 9
     await senv.service.run_payment_polls()
     o2 = await status_of(senv, o2.id)
     assert o2.status == "needs_attention" and o2.attention_reason == "activation_failed" and o2.domain_status == "failed" and not o2.plesk_customer_id
@@ -575,7 +575,7 @@ async def activate(senv: SignupEnv, **overrides: Any):
     r = await order(senv, **overrides)
     assert r.status_code == 200, r.text
     o = await status_of(senv, r.json()["order_id"])
-    senv.bexio.invoices[o.bexio_invoice_id] = 9
+    senv.bexio.invoices[int(o.bexio_invoice_id)] = 9
     await senv.service.run_payment_polls()
     o = await status_of(senv, o.id)
     assert o.status == "active", (o.status, o.last_error)
@@ -590,7 +590,7 @@ async def test_renewal_invoice_unpaid_suspends_and_payment_unsuspends(senv: Sign
     senv.bexio.invoices[inv] = 8
     await senv.service.run_lifecycle()
     o = await status_of(senv, o.id)
-    assert o.status == "active" and o.last_invoice_id == inv and o.last_invoice_status == "open"
+    assert o.status == "active" and o.last_invoice_id == str(inv) and o.last_invoice_status == "open"
     # overdue 10 days: still active; day 11: suspended in Plesk + note
     senv.rebill.subscriptions[ref]["invoices"][-1]["due_date"] = (TODAY - timedelta(days=10)).isoformat()
     await senv.service.run_lifecycle()

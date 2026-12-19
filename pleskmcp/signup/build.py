@@ -10,7 +10,7 @@ from ..audit import AuditLog
 from ..config import Settings
 from ..db import Store
 from ..plesk_api import PleskClient
-from .clients import Mailer, NetimClient, PleskRestClient, RebillClient, ZammadClient
+from .clients import AccountingBillingClient, Mailer, NetimClient, PleskRestClient, RebillClient, ZammadClient
 from .pricelist import load_price_list
 from .service import SignupService
 from .store import SignupStore
@@ -38,7 +38,9 @@ def build_signup(settings: Settings, store: Store, redis: Redis, plesk: PleskCli
         plesk,
         audit,
         price_list,
-        rebill=RebillClient(cfg.rebill_api_url, cfg.rebill_api_token, transport=transports.get("rebill")),
+        rebill=AccountingBillingClient(cfg.accounting_api_url, cfg.accounting_api_token, transport=transports.get("accounting"))
+        if cfg.billing_backend == "accounting"
+        else RebillClient(cfg.rebill_api_url, cfg.rebill_api_token, transport=transports.get("rebill")),
         netim=netim,
         zammad=ZammadClient(cfg.zammad_url, cfg.zammad_token, cfg.zammad_group, transport=transports.get("zammad")),
         plesk_rest=PleskRestClient(settings.plesk_url, cfg.plesk_api_key, verify_ssl=settings.plesk_verify_ssl, timeout=cfg.backup_timeout, transport=transports.get("plesk_rest")),

@@ -66,13 +66,13 @@ class SignupOrder(Base):
     # billing
     bexio_contact_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     rebill_external_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    rebill_recurring_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    bexio_invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # first invoice
+    rebill_recurring_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    bexio_invoice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # first invoice
     invoice_due_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
     paid_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
     subscription_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     period_end: Mapped[str | None] = mapped_column(String(10), nullable=True)  # last day of the paid period
-    last_invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # newest invoice of the subscription
+    last_invoice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # newest invoice of the subscription
     last_invoice_due: Mapped[str | None] = mapped_column(String(10), nullable=True)
     last_invoice_status: Mapped[str | None] = mapped_column(String(16), nullable=True)  # paid | open | cancelled | unknown
     last_invoice_checked_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
