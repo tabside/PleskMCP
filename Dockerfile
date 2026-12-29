@@ -1,5 +1,8 @@
-# python:3.12.15-slim, pinned by digest (reproducible builds; bump tag and digest together)
-FROM python:3.12.15-slim@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704
+# python:3.12.16-slim, pinned by digest (reproducible builds; bump tag and digest together)
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+
+# Debian security updates on top of the base image
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
